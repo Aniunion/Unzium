@@ -142,7 +142,7 @@ object HomeScreen : Screen() {
         val bottomNavTabs by uiPreferences.bottomNavTabs().collectAsStatePref()
         val animatedTransitions by uiPreferences.animatedTransitions().collectAsStatePref()
         val hazeEnabled by uiPreferences.hazeEnabled().collectAsStatePref()
-        val tabFadeDuration = remember(animatedTransitions) { if (animatedTransitions) 200 else 0 }
+        val tabFadeDuration = remember(animatedTransitions) { if (animatedTransitions) 350 else 0 }
 
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
@@ -203,8 +203,12 @@ object HomeScreen : Screen() {
 
                             AnimatedVisibility(
                                 visible = bottomNavVisible && isCurrentTabVisible,
-                                enter = slideInVertically { it } + expandVertically(),
-                                exit = slideOutVertically { it } + shrinkVertically(),
+                                enter = slideInVertically(
+                                    animationSpec = tween(350, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                ) { it } + fadeIn(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+                                exit = slideOutVertically(
+                                    animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                ) { it } + fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
                             ) {
                                 NavigationBar(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -236,7 +240,7 @@ object HomeScreen : Screen() {
                                 targetValue = if (isActive) 1f else 0f,
                                 animationSpec = tween(
                                     durationMillis = tabFadeDuration,
-                                    easing = LinearEasing,
+                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
                                 ),
                                 label = "tabAlpha",
                             )
