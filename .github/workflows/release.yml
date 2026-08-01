@@ -1,0 +1,74 @@
+name: Official Release
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build-release:
+    name: Build & Release Unzium
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Get version
+        run: |
+          VN=$(grep 'versionName =' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          echo "VERSION=$VN" >> $GITHUB_ENV
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease -Pinclude-telemetry=false -Penable-updater=true --no-daemon
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+
+      - name: Rename APKs
+        run: |
+          cd app/build/outputs/apk/release/
+          for f in *.apk; do
+            mv "$f" "Unzium-v${{ env.VERSION }}-$f"
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Unzium v${{ env.VERSION }}
+          files: app/build/outputs/apk/release/*.apk
+          draft: false
+          prerelease: false
+          body: |
+            ## Unzium v${{ env.VERSION }}
+
+            📥 **Download the `arm64-v8a` APK** for most Android phones.
+
+            ### Install steps
+            1. Download the APK
+            2. Open it on your phone → tap Install
+            3. If blocked: Settings → Security → Allow from unknown sources

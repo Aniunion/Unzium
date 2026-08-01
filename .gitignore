@@ -1,0 +1,39 @@
+# Build files
+.gradle
+#.vscode
+.kotlin
+build
+
+# IDE files
+*.iml
+.idea/*
+!.idea/icon.png
+/captures
+.history
+
+# Configuration files
+local.properties
+signing.properties
+
+# macOS specific files
+.DS_Store
+
+/app/client_secrets.json
+/app/google-services.json
+*.jks
+app/standard/preview/*
+
+# AI and Automation
+.gemini/
+conductor/
+anikku-dev/
+testsprite_tests/
+ai_terminal.py
+PLAN.md
+CODE_MAP.md
+*.log
+!CHANGELOG.md
+
+# Local conductor tracking
+conductor/
+GEMINI.md
