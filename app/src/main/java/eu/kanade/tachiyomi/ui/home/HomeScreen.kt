@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -226,7 +227,8 @@ object HomeScreen : Screen() {
                             .fillMaxSize(),
                     ) {
                         // Pre-compose all tabs simultaneously so switching is instant (no first-visit JIT lag).
-                        // Each tab fades in/out via graphicsLayer alpha – zero extra recomposition cost.
+                        // zIndex keeps the active tab on top so it receives all touch events first;
+                        // inactive tabs are faded out via graphicsLayer alpha and cannot intercept taps.
                         visibleNavItems.fastForEach { navItem ->
                             val tab = navItem.tab
                             val isActive = tabNavigator.current.key == tab.key
@@ -243,6 +245,7 @@ object HomeScreen : Screen() {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .zIndex(if (isActive) 1f else 0f)
                                             .graphicsLayer { alpha = tabAlpha },
                                     ) {
                                         tab.Content()
