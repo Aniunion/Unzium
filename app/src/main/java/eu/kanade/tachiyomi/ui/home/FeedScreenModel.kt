@@ -39,6 +39,22 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+@Immutable
+data class AniListItem(
+    val id: Int,
+    val title: String,
+    val coverUrl: String,
+    val bannerUrl: String?,
+    val score: Int,
+)
 
 class FeedScreenModel(
     private val sourceManager: SourceManager = Injekt.get(),
@@ -73,9 +89,15 @@ class FeedScreenModel(
 
                     mutableState.update { state ->
                         val newItems = state.items.toMutableMap()
-                        categoriesToUse.forEach { category ->
-                            if (!newItems.containsKey(category.id)) {
-                                newItems[category.id] = persistentListOf()
+                        // Only pre-populate items for real (DB-persisted) categories.
+                        // When using a temp category (updatedCategories empty), keep items
+                        // null so FeedScreen shows skeleton cards instead of the premature
+                        // "Add Sources" empty state.
+                        if (updatedCategories.isNotEmpty()) {
+                            categoriesToUse.forEach { category ->
+                                if (!newItems.containsKey(category.id)) {
+                                    newItems[category.id] = persistentListOf()
+                                }
                             }
                         }
                         state.copy(
@@ -89,6 +111,49 @@ class FeedScreenModel(
                     }
                 }
                 .launchIn(screenModelScope)
+        }
+        // Fetch AniList trending for hero carousel — always-on, no extensions needed
+        screenModelScope.launchIO { fetchAniListTrending() }
+    }
+
+    private suspend fun fetchAniListTrending() {
+        try {
+            val query = """{"query":"{ Page(page:1,perPage:12) { media(type:ANIME,sort:TRENDING_DESC,isAdult:false) { id title{romaji english} coverImage{large} bannerImage averageScore } } }"}"""
+            val client = OkHttpClient()
+            val body = query.toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("https://graphql.anilist.co")
+                .post(body)
+                .addHeader("Content-Type", "application/json")
+                .build()
+            val responseStr = withContext(Dispatchers.IO) {
+                client.newCall(request).execute().use { it.body?.string() }
+            } ?: return
+            val mediaArray = JSONObject(responseStr)
+                .getJSONObject("data").getJSONObject("Page").getJSONArray("media")
+            val items = mutableListOf<AniListItem>()
+            for (i in 0 until mediaArray.length()) {
+                val media = mediaArray.getJSONObject(i)
+                val titleObj = media.getJSONObject("title")
+                val title = titleObj.optString("english").ifEmpty { titleObj.optString("romaji") }
+                if (title.isEmpty()) continue
+                val coverUrl = media.getJSONObject("coverImage").optString("large")
+                if (coverUrl.isEmpty()) continue
+                items.add(
+                    AniListItem(
+                        id = media.getInt("id"),
+                        title = title,
+                        coverUrl = coverUrl,
+                        bannerUrl = media.optString("bannerImage").ifEmpty { null },
+                        score = media.optInt("averageScore", 0),
+                    ),
+                )
+            }
+            if (items.isNotEmpty()) {
+                mutableState.update { it.copy(featuredItems = items.toImmutableList()) }
+            }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "AniList trending fetch failed (non-fatal)" }
         }
     }
 
@@ -256,9 +321,10 @@ class FeedScreenModel(
     data class State(
         val items: ImmutableMap<Long, ImmutableList<FeedItem>> = persistentMapOf(),
         val categories: ImmutableList<FeedSavedSearchCategory> = persistentListOf(),
+        val featuredItems: ImmutableList<AniListItem> = persistentListOf(),
     ) {
         val isLoading: Boolean
-            get() = items.isEmpty() && categories.isNotEmpty() // Simplified loading check
+            get() = items.isEmpty() && categories.isNotEmpty()
     }
 
     @Immutable
