@@ -59,7 +59,9 @@ data object FeedTab : Tab {
         val feedMode by uiPreferences.feedPanoramaMode().collectAsStatePref() as androidx.compose.runtime.State<PanoramaMode>
         val effectivePanorama = remember(globalPanorama, feedMode) { feedMode.resolve(globalPanorama) }
 
+        // hazeEnabled = true wires Haze glassmorphism into the Scaffold's top + bottom bars
         Scaffold(
+            hazeEnabled = true,
             topBar = {
                 eu.kanade.presentation.components.AppBar(
                     title = stringResource(SYMR.strings.feed),
@@ -77,9 +79,9 @@ data object FeedTab : Tab {
                                 contentDescription = "Edit Feed",
                             )
                         }
-                    }
+                    },
                 )
-            }
+            },
         ) { contentPadding ->
             Content(contentPadding, effectivePanorama)
         }
@@ -91,17 +93,16 @@ data object FeedTab : Tab {
         val tabNavigator = LocalTabNavigator.current
         val scope = rememberCoroutineScope()
         val screenModel = rememberScreenModel { FeedScreenModel() }
-        
+
         FeedScreen(
             screenModel = screenModel,
-            onAnimeClick = { anime, feedId -> 
+            onAnimeClick = { anime, feedId ->
                 screenModel.onAnimeClicked(anime, feedId)
-                navigator.push(AnimeScreen(anime.id)) 
+                navigator.push(AnimeScreen(anime.id))
             },
-            onAddSourceClick = { 
+            onAddSourceClick = {
                 scope.launch {
                     tabNavigator.current = BrowseTab
-                    // BrowseTab is already at index 0 (sourcesTab)
                 }
             },
             onSeeAllClick = { item ->
