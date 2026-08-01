@@ -89,7 +89,7 @@ fun FeedScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, top = 8.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 0.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             items(3, key = { "skeleton-init-$it" }) { SkeletonFeedIsland() }
@@ -169,6 +169,9 @@ fun FeedScreen(
 
             val listPadding = remember(contentPadding) {
                 PaddingValues(
+                    start = 0.dp,
+                    top = 0.dp,
+                    end = 0.dp,
                     bottom = contentPadding.calculateBottomPadding() + 8.dp,
                 )
             }
