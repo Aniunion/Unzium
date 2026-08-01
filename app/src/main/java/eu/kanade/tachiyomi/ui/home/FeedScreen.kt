@@ -50,11 +50,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import eu.kanade.presentation.anime.components.AnimeCover
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tachiyomi.domain.anime.model.Anime
@@ -64,7 +70,6 @@ import tachiyomi.presentation.core.components.SkeletonAnimeCard
 import tachiyomi.presentation.core.components.SkeletonFeedIsland
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
-import tachiyomi.presentation.core.screens.LoadingScreen
 
 @Composable
 fun FeedScreen(
@@ -78,8 +83,17 @@ fun FeedScreen(
     val state by screenModel.state.collectAsState()
     val scope = rememberCoroutineScope()
 
+    // Show skeleton while categories are loading — no indefinite spinner
     if (state.categories.isEmpty()) {
-        LoadingScreen(Modifier.padding(contentPadding))
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            items(3, key = { "skeleton-init-$it" }) { SkeletonFeedIsland() }
+        }
         return
     }
 
@@ -161,7 +175,7 @@ fun FeedScreen(
 
             when {
                 items == null -> {
-                    // Initial skeleton while data loads
+                    // Initial skeleton while feeds load for this category
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
@@ -177,6 +191,7 @@ fun FeedScreen(
                 }
 
                 items.isEmpty() -> {
+                    // No feeds configured: show empty state + add sources button
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -184,6 +199,14 @@ fun FeedScreen(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // AniList trending carousel even on empty feed — always shows content
+                        if (state.featuredItems.isNotEmpty()) {
+                            FeaturedAniListCarousel(
+                                items = state.featuredItems,
+                                onItemClick = onAddSourceClick,
+                            )
+                            Spacer(Modifier.height(24.dp))
+                        }
                         EmptyScreen(stringRes = SYMR.strings.feed_tab_empty)
                         Button(
                             onClick = onAddSourceClick,
@@ -197,8 +220,9 @@ fun FeedScreen(
                 }
 
                 else -> {
-                    // Collect featured anime from the top of all feeds for the hero carousel
-                    val featuredAnime = remember(items) {
+                    // AniList trending items for hero carousel (always-on, no extensions needed)
+                    val aniListFeatured = state.featuredItems
+                    val sourceFeatured = remember(items) {
                         items.flatMap { it.animeList }.distinctBy { it.id }.take(10)
                     }
 
@@ -207,17 +231,27 @@ fun FeedScreen(
                         contentPadding = listPadding,
                     ) {
                         // ── Hero Carousel ──────────────────────────────────────────
-                        if (featuredAnime.isNotEmpty()) {
-                            item(key = "featured-carousel") {
-                                FeaturedCarousel(
-                                    animeList = featuredAnime,
-                                    onAnimeClick = { anime ->
-                                        val feedId = items
-                                            .firstOrNull { it.animeList.any { a -> a.id == anime.id } }
-                                            ?.feed?.id ?: -1L
-                                        onAnimeClick(anime, feedId)
-                                    },
-                                )
+                        when {
+                            aniListFeatured.isNotEmpty() -> {
+                                item(key = "featured-carousel-anilist") {
+                                    FeaturedAniListCarousel(
+                                        items = aniListFeatured,
+                                        onItemClick = onAddSourceClick,
+                                    )
+                                }
+                            }
+                            sourceFeatured.isNotEmpty() -> {
+                                item(key = "featured-carousel-source") {
+                                    FeaturedCarousel(
+                                        animeList = sourceFeatured,
+                                        onAnimeClick = { anime ->
+                                            val feedId = items
+                                                .firstOrNull { it.animeList.any { a -> a.id == anime.id } }
+                                                ?.feed?.id ?: -1L
+                                            onAnimeClick(anime, feedId)
+                                        },
+                                    )
+                                }
                             }
                         }
 
@@ -244,7 +278,132 @@ fun FeedScreen(
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// FEATURED CAROUSEL  (AnymeX BigCarousel style)
+// ANILIST FEATURED CAROUSEL  (always-on — no extensions required)
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun FeaturedAniListCarousel(
+    items: ImmutableList<AniListItem>,
+    onItemClick: () -> Unit,
+) {
+    if (items.isEmpty()) return
+
+    val pagerState = rememberPagerState { items.size }
+
+    // Auto-scroll every 4.5 s
+    LaunchedEffect(pagerState) {
+        while (true) {
+            delay(4500L)
+            val next = (pagerState.currentPage + 1) % items.size
+            pagerState.animateScrollToPage(next)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { index ->
+            FeaturedAniListCard(item = items[index], onClick = onItemClick)
+        }
+
+        // Pill-shaped page indicator dots
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(items.size) { index ->
+                val isSelected = pagerState.currentPage == index
+                val dotWidth by animateDpAsState(
+                    targetValue = if (isSelected) 20.dp else 6.dp,
+                    animationSpec = tween(300),
+                    label = "dot_al_$index",
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = dotWidth, height = 6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) Color.White else Color.White.copy(alpha = 0.45f),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedAniListCard(
+    item: AniListItem,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(item.bannerUrl ?: item.coverUrl)
+                .crossfade(true)
+                .build(),
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Gradient scrim overlay
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            0.5f to Color.Black.copy(alpha = 0.25f),
+                            1f to Color.Black.copy(alpha = 0.82f),
+                        ),
+                    ),
+                ),
+        )
+
+        // Title + score overlay at bottom
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 22.sp,
+            )
+            if (item.score > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "★ ${"%.1f".format(item.score / 10.0)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFFFD700).copy(alpha = 0.9f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SOURCE-BASED FEATURED CAROUSEL  (fallback when AniList hasn't loaded)
 // ════════════════════════════════════════════════════════════════════════════
 
 @Composable
@@ -276,7 +435,7 @@ private fun FeaturedCarousel(
             )
         }
 
-        // ── Pill-shaped page indicator dots ───────────────────────────────
+        // Pill-shaped page indicator dots
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -305,49 +464,54 @@ private fun FeaturedCarousel(
 }
 
 @Composable
-private fun FeaturedCard(anime: Anime, onClick: () -> Unit) {
+private fun FeaturedCard(
+    anime: Anime,
+    onClick: () -> Unit,
+) {
+    val (entry, _) = AnimeCover.getEntry(anime.id, usePanoramaOverride = true)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(220.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
     ) {
-        // Full-bleed 16:9 cover image (landscape)
-        AnimeCover.Book(
+        entry(
             data = anime,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RectangleShape,
+            modifier = Modifier.fillMaxSize(),
+            onClick = null,
             ratio = 16f / 9f,
-            onClick = null, // outer Box handles tap
         )
 
-        // Bottom scrim for legibility
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp)
-                .align(Alignment.BottomCenter)
+                .fillMaxSize()
                 .background(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)),
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            0.5f to Color.Black.copy(alpha = 0.25f),
+                            1f to Color.Black.copy(alpha = 0.82f),
+                        ),
                     ),
                 ),
         )
 
-        // Title
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
             Text(
                 text = anime.title,
-                color = Color.White,
-                fontSize = 16.sp,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 21.sp,
+                lineHeight = 22.sp,
             )
         }
     }
@@ -488,7 +652,7 @@ private fun GlassCard(
         entry(
             data = anime,
             modifier = Modifier.fillMaxWidth(),
-            onClick = null, // outer Box handles tap
+            onClick = null,
             ratio = ratio,
         )
 
