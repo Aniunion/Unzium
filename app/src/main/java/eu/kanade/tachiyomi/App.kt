@@ -22,6 +22,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.util.DebugLogger
@@ -267,9 +268,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
             memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(this@App, 0.25) // Balanced 25% RAM allocation for stability
+                    .maxSizePercent(this@App, 0.30) // 30% RAM — optimised for media-heavy anime cover browsing
                     .build()
             }
+            allowHardware(!DeviceUtil.isLowRamDevice(this@App)) // GPU-accelerated bitmaps on capable devices
             diskCache {
                 DiskCache.Builder()
                     .directory(this@App.cacheDir.resolve("image_cache").absolutePath.toPath())
