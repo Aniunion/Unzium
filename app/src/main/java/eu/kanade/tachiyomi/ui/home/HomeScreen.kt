@@ -225,25 +225,25 @@ object HomeScreen : Screen() {
                             .consumeWindowInsets(contentPadding)
                             .fillMaxSize(),
                     ) {
-                        AnimatedContent(
-                            targetState = tabNavigator.current,
-                            transitionSpec = {
-                                materialFadeThroughIn(
+                        // Pre-compose all tabs simultaneously so switching is instant (no first-visit JIT lag).
+                        // Each tab fades in/out via graphicsLayer alpha – zero extra recomposition cost.
+                        visibleNavItems.fastForEach { navItem ->
+                            val tab = navItem.tab
+                            val isActive = tabNavigator.current.key == tab.key
+                            val tabAlpha by animateFloatAsState(
+                                targetValue = if (isActive) 1f else 0f,
+                                animationSpec = tween(
                                     durationMillis = tabFadeDuration,
-                                ) togetherWith
-                                    materialFadeThroughOut(
-                                        durationMillis = tabFadeDuration,
-                                    )
-                            },
-                            label = "tabContent",
-                            contentKey = { it.key },
-                        ) { tab ->
+                                    easing = LinearEasing,
+                                ),
+                                label = "tabAlpha",
+                            )
                             key(tab.key) {
                                 tabNavigator.saveableState(key = "currentTab", tab) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .graphicsLayer {},
+                                            .graphicsLayer { alpha = tabAlpha },
                                     ) {
                                         tab.Content()
                                     }
