@@ -237,10 +237,16 @@ object HomeScreen : Screen() {
                             },
                             label = "tabContent",
                             contentKey = { it.key },
-                        ) {
-                            key(it.key) {
-                                tabNavigator.saveableState(key = "currentTab", it) {
-                                    it.Content()
+                        ) { tab ->
+                            key(tab.key) {
+                                tabNavigator.saveableState(key = "currentTab", tab) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {},
+                                    ) {
+                                        tab.Content()
+                                    }
                                 }
                             }
                         }
